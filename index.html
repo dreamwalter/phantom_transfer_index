@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solana 轉帳範例 - Phantom 錢包</title>
+    <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.js"></script>
+    <script src="https://unpkg.com/@solana/wallet-adapter-phantom/lib/solana-wallet-adapter-phantom.iife.js"></script>
+</head>
+<body>
+    <div style="padding: 20px; font-family: Arial, sans-serif;">
+        <h1>🎭 Solana 轉帳範例 - Phantom 錢包</h1>
+        
+        <div id="walletStatus" style="margin: 20px 0; padding: 10px; border: 1px solid #ccc;">
+            🔌 錢包未連接
+        </div>
+        
+        <button id="connectWallet" style="padding: 10px 20px; margin: 10px; background: #4CAF50; color: white; border: none; border-radius: 5px;">
+            連接 Phantom 錢包
+        </button>
+        
+        <button id="transfer" style="padding: 10px 20px; margin: 10px; background: #2196F3; color: white; border: none; border-radius: 5px;" disabled>
+            轉帳
+        </button>
+        
+        <button id="getBalance" style="padding: 10px 20px; margin: 10px; background: #FF9800; color: white; border: none; border-radius: 5px;" disabled>
+            檢查餘額
+        </button>
+        
+        <div id="status" style="margin: 20px 0; padding: 15px; background: #f5f5f5; border-radius: 5px; min-height: 50px;">
+            狀態訊息將顯示在這裡...
+        </div>
+        
+        <div style="margin: 20px 0;">
+            <h3>接收者地址:</h3>
+            <input type="text" id="recipientAddress" value="9M1vtTqFJCUnvh2d6GTAvqbRmM4e2v3gv1CKiMiSCUcw" style="width: 500px; padding: 8px; margin: 5px;">
+            <br>
+            <h3>轉帳金額 (SOL):</h3>
+            <input type="number" id="transferAmount" value="0.1" step="0.01" min="0.001" style="padding: 8px; margin: 5px;">
+        </div>
+    </div>
+
+    <script>
+        // 全域變數
+        let provider = null;
+        let publicKey = null;
+        let connection = null;
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            connection = new solanaWeb3.Connection(
+                solanaWeb3.clusterApiUrl('devnet')
+            );
+            
+            checkPhantomAvailability();
+            setupEventListeners();
+        });
+
+        // 檢查 Phantom 錢包是否可用
+        function checkPhantomAvailability() {
+            if ('solana' in window) {
+                provider = window.solana;
+                if (provider.isPhantom) {
+                    updateStatus('✅ Phantom 錢包已檢測到', 'success');
+                    
+                    // 檢查是否已經連接
+                    if (provider.isConnected) {
+                        publicKey = provider.publicKey.toString();
+                        updateWalletStatus();
+                    }
+                }
+            } else {
+                updateStatus('❌ 請安裝 Phantom 錢包擴充功能', 'error');
+                document.getElementById('connectWallet').disabled = true;
+            }
+        }
+
+        // 設置事件監聽器
+        function setupEventListeners() {
+            document.getElementById('connectWallet').addEventListener('click', connectWallet);
+            document.getElementById('transfer').addEventListener('click', transferSOL);
+            document.getElementById('getBalance').addEventListener('click', getBalance);
+            
+            // 監聽錢包連接狀態變化
+            if (provider) {
+                provider.on('connect', () => {
+                    publicKey = provider.publicKey.toString();
+                    updateWalletStatus();
+                    updateStatus('✅ 錢包已連接', 'success');
+                });
+                
+                provider.on('disconnect', () => {
+                    publicKey = null;
+                    updateWalletStatus();
+                    updateStatus('🔌 錢包已斷開連接', 'info');
+                });
+            }
+        }
+
+        // 連接錢包
+        async function connectWallet() {
+            if (!provider) {
+                updateStatus('❌ Phantom 錢包不可用', 'error');
+                return;
+            }
+
+            try {
+                updateStatus('⏳ 請求連接錢包...', 'info');
+                
+                // 請求連接
+                const response = await provider.connect();
+                publicKey = response.publicKey.toString();
+                
+                updateWalletStatus();
+                updateStatus('✅ 錢包連接成功!', 'success');
+                
+                // 啟用功能按鈕
+                document.getElementById('transfer').disabled = false;
+                document.getElementById('getBalance').disabled = false;
+                
+            } catch (err) {
+                console.error('連接失敗:', err);
+                updateStatus('❌ 錢包連接失敗: ' + err.message, 'error');
+            }
+        }
+
+        // 檢查餘額
+        async function getBalance() {
+            if (!publicKey) {
+                updateStatus('❌ 請先連接錢包', 'error');
+                return;
+            }
+
+            try {
+                updateStatus('⏳ 查詢餘額中...', 'info');
+                
+                const balance = await connection.getBalance(new solanaWeb3.PublicKey(publicKey));
+                const balanceInSOL = balance / solanaWeb3.LAMPORTS_PER_SOL;
+                
+                updateStatus(`💰 當前餘額: ${balanceInSOL.toFixed(6)} SOL`, 'success');
+                
+            } catch (err) {
+                console.error('查詢餘額失敗:', err);
+                updateStatus('❌ 查詢餘額失敗: ' + err.message, 'error');
+            }
+        }
+
+        // 轉帳 SOL
+        async function transferSOL() {
+            if (!publicKey) {
+                updateStatus('❌ 請先連接錢包', 'error');
+                return;
+            }
+
+            try {
+                const recipientAddress = document.getElementById('recipientAddress').value;
+                const amount = parseFloat(document.getElementById('transferAmount').value);
+                
+                if (!recipientAddress) {
+                    updateStatus('❌ 請輸入接收者地址', 'error');
+                    return;
+                }
+                
+                if (!amount || amount <= 0) {
+                    updateStatus('❌ 請輸入有效的金額', 'error');
+                    return;
+                }
+
+                updateStatus('⏳ 準備轉帳交易...', 'info');
+
+                // 驗證接收者地址
+                let recipientPubkey;
+                try {
+                    recipientPubkey = new solanaWeb3.PublicKey(recipientAddress);
+                } catch (err) {
+                    updateStatus('❌ 無效的接收者地址', 'error');
+                    return;
+                }
+
+                // 創建轉帳指令
+                const transaction = new solanaWeb3.Transaction().add(
+                    solanaWeb3.SystemProgram.transfer({
+                        fromPubkey: new solanaWeb3.PublicKey(publicKey),
+                        toPubkey: recipientPubkey,
+                        lamports: amount * solanaWeb3.LAMPORTS_PER_SOL,
+                    })
+                );
+
+                // 設置交易參數
+                transaction.feePayer = new solanaWeb3.PublicKey(publicKey);
+                const { blockhash } = await connection.getRecentBlockhash();
+                transaction.recentBlockhash = blockhash;
+
+                updateStatus('⏳ 請求錢包簽名...', 'info');
+
+                // 使用錢包簽名交易
+                const signed = await provider.signTransaction(transaction);
+                const signature = await connection.sendRawTransaction(signed.serialize());
+                
+                updateStatus('⏳ 等待交易確認...', 'info');
+
+                // 確認交易
+                const confirmation = await connection.confirmTransaction(signature);
+                
+                if (confirmation.value.err) {
+                    updateStatus('❌ 交易失敗: ' + confirmation.value.err, 'error');
+                } else {
+                    updateStatus(
+                        `✅ 轉帳成功!<br>` +
+                        `📄 交易簽名: ${signature}<br>` +
+                        `🔗 <a href="https://explorer.solana.com/tx/${signature}?cluster=devnet" target="_blank">查看交易詳情</a>`,
+                        'success'
+                    );
+                }
+
+            } catch (err) {
+                console.error('轉帳失敗:', err);
+                updateStatus('❌ 轉帳失敗: ' + err.message, 'error');
+            }
+        }
+
+        // 更新錢包狀態顯示
+        function updateWalletStatus() {
+            const walletStatus = document.getElementById('walletStatus');
+            if (publicKey) {
+                walletStatus.innerHTML = `
+                    ✅ 錢包已連接<br>
+                    📧 地址: ${publicKey}<br>
+                    🔗 網路: Devnet
+                `;
+                walletStatus.style.borderColor = '#4CAF50';
+                walletStatus.style.backgroundColor = '#f0fff0';
+            } else {
+                walletStatus.innerHTML = '🔌 錢包未連接';
+                walletStatus.style.borderColor = '#ccc';
+                walletStatus.style.backgroundColor = '';
+            }
+        }
+
+        // 更新狀態訊息
+        function updateStatus(message, type = 'info') {
+            const statusDiv = document.getElementById('status');
+            const colors = {
+                success: '#4CAF50',
+                error: '#f44336',
+                info: '#2196F3',
+                warning: '#FF9800'
+            };
+            
+            statusDiv.innerHTML = message;
+            statusDiv.style.borderLeft = `4px solid ${colors[type] || colors.info}`;
+        }
+    </script>
+</body>
+</html>
